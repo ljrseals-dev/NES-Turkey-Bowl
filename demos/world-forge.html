@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>WORLD FORGE: The Architect of Realms — HTML Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a12; color: #eee; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 16px; }
+  h1 { color: #f80; text-shadow: 0 0 12px #f80; margin-bottom: 4px; font-size: 1.5rem; letter-spacing: 2px; }
+  .sub { color: #aaf; margin-bottom: 12px; font-size: 0.85rem; }
+  canvas { background: #000; border: 5px solid #333; border-radius: 6px; image-rendering: pixelated; max-width: 100%; box-shadow: 0 0 40px #40f6; }
+  .hud { margin-top: 10px; display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; font-size: 0.9rem; }
+  .hud span { background: #1a1a2e; padding: 3px 10px; border-radius: 3px; border: 1px solid #446; }
+  .controls { margin-top: 12px; text-align: center; color: #899; font-size: 0.8rem; max-width: 640px; line-height: 1.45; }
+  .note { margin-top: 16px; color: #f86; font-size: 0.75rem; max-width: 580px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>WORLD FORGE</h1>
+<div class="sub">The Architect of Realms • 1988-style NES Action-Adventure Demo</div>
+<canvas id="c" width="640" height="360"></canvas>
+<div class="hud">
+  <span id="score">SCORE 000000</span>
+  <span id="life">LIFE ♥♥♥♥♥</span>
+  <span id="forge">FORGE 00</span>
+  <span id="tool">TOOL: HAMMER</span>
+  <span id="stage">WORLD 1-1</span>
+</div>
+<div class="controls">
+  <b>Controls</b><br>
+  ← → : Move &nbsp;|&nbsp; Z / Space : Jump &nbsp;|&nbsp; X : Forge Hammer (restore tiles / attack)<br>
+  C : Cycle Tool &nbsp;|&nbsp; Enter : Start / Advance dialogue
+</div>
+<div class="note">
+  Browser demo approximating the NES game. Real .nes binary requires full CHR tiles, nametable restoration system, and an NES toolchain.
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const TOOLS = ["HAMMER","CHISEL","GEOSPHERE","SHIELD"];
+let state = "title"; // title, prologue, explore, boss, ending, gameover
+let score = 0, life = 5, forge = 0, tool = 0;
+let hero = {x:80, y:240, vx:0, vy:0, onGround:true, facing:1};
+let scroll = 0, tilesRestored = 0, bossHP = 12, invuln = 0;
+let enemies = [], particles = [], msg = "", msgT = 0;
+let keys = {}, frame = 0;
+
+window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase())) e.preventDefault(); });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function spawnEnemies() {
+  enemies = [
+    {x:220, y:250, vx:-1, type:0, hp:2, active:true},
+    {x:320, y:180, vx:1, type:1, hp:1, active:true},
+    {x:420, y:250, vx:-1, type:0, hp:2, active:true},
+    {x:500, y:160, vx:1, type:1, hp:1, active:true}
+  ];
+}
+
+function solid(x, y) {
+  if (y >= 280) return true;
+  // platforms
+  if (y > 200 && y < 210 && x > 150 && x < 250) return true;
+  if (y > 150 && y < 160 && x > 300 && x < 400) return true;
+  if (y > 220 && y < 230 && x > 450 && x < 550) return true;
+  return false;
+}
+
+function addParticles(x, y, color, n=8) {
+  for (let i=0;i<n;i++) {
+    particles.push({x, y, vx:(Math.random()-0.5)*4, vy:(Math.random()-0.5)*4 - 1, life:20+Math.random()*15, color});
+  }
+}
+
+function showMsg(t, tmr=60) { msg=t; msgT=tmr; }
+
+function update() {
+  frame++;
+  if (msgT>0) msgT--;
+  if (invuln>0) invuln--;
+
+  if (state === "title") {
+    if (keys['enter']) { state="prologue"; keys['enter']=false; }
+  }
+  else if (state === "prologue") {
+    if (keys['enter'] || keys['z'] || keys[' ']) {
+      state="explore"; score=0; life=5; forge=0; tilesRestored=0;
+      hero={x:80,y:240,vx:0,vy:0,onGround:true,facing:1}; scroll=0;
+      spawnEnemies(); keys['enter']=keys['z']=keys[' ']=false;
+    }
+  }
+  else if (state === "explore" || state === "boss") {
+    // movement
+    if (keys['arrowleft']) { hero.vx=-2.2; hero.facing=0; }
+    else if (keys['arrowright']) { hero.vx=2.2; hero.facing=1; }
+    else hero.vx *= 0.7;
+
+    hero.x += hero.vx;
+    if (hero.x < 20) hero.x = 20;
+    if (hero.x > 200) { scroll += hero.x-200; hero.x=200; }
+
+    // jump
+    if ((keys['z']||keys[' ']) && hero.onGround) {
+      hero.vy = -7; hero.onGround=false; keys['z']=keys[' ']=false;
+    }
+    hero.vy += 0.35;
+    if (hero.vy > 8) hero.vy=8;
+    hero.y += hero.vy;
+
+    if (solid(hero.x, hero.y+20)) {
+      hero.y = Math.floor((hero.y+20)/10)*10 - 20;
+      hero.vy=0; hero.onGround=true;
+    } else hero.onGround=false;
+
+    // hammer
+    if (keys['x']) {
+      keys['x']=false;
+      forge = Math.min(99, forge+1);
+      addParticles(hero.x+10, hero.y+10, '#fc0', 6);
+
+      // restore near pedestal zones
+      if (hero.x+scroll > 180 && hero.x+scroll < 260) {
+        tilesRestored += 3; score += 40;
+        showMsg("TILES RESTORED!", 40);
+        addParticles(220, 200, '#0ff', 12);
+      }
+
+      // hit enemies
+      enemies.forEach(e => {
+        if (!e.active) return;
+        if (Math.abs(e.x - (hero.x+scroll)) < 28 && Math.abs(e.y-hero.y) < 28) {
+          e.hp--;
+          addParticles(e.x, e.y, '#f44');
+          if (e.hp<=0) { e.active=false; score+=100; showMsg("+100",30); }
+        }
+      });
+
+      if (state==="boss" && forge>=5) {
+        forge-=5; bossHP--;
+        showMsg("HIT!",20);
+        if (bossHP<=0) { state="ending"; score+=5000; showMsg("VOID BEHEMOTH DEFEATED!",120); }
+      }
+    }
+
+    if (keys['c']) { tool=(tool+1)%4; keys['c']=false; }
+
+    // enemies
+    enemies.forEach(e => {
+      if (!e.active) return;
+      e.x += e.vx;
+      if (e.x < scroll+30 || e.x > scroll+600) e.vx *= -1;
+      if (invuln===0 && Math.abs(e.x-(hero.x+scroll))<18 && Math.abs(e.y-hero.y)<18) {
+        life--; invuln=50; showMsg("OUCH!",30);
+        if (life<=0) state="gameover";
+      }
+    });
+
+    // particles
+    particles = particles.filter(p => { p.x+=p.vx; p.y+=p.vy; p.life--; return p.life>0; });
+
+    if (state==="explore" && tilesRestored >= 30) {
+      state="boss"; bossHP=12; enemies=[]; scroll=0; hero.x=100; hero.y=240;
+      showMsg("VOID CORE — BOSS FIGHT!",90);
+    }
+  }
+  else if (state==="ending" || state==="gameover") {
+    if (keys['enter']) { state="title"; keys['enter']=false; }
+  }
+}
+
+function drawBackground() {
+  // sky gradient
+  const g = ctx.createLinearGradient(0,0,0,360);
+  if (state==="boss") {
+    g.addColorStop(0,"#200010"); g.addColorStop(1,"#400000");
+  } else {
+    g.addColorStop(0,"#102040"); g.addColorStop(0.6,"#204060"); g.addColorStop(1,"#306030");
+  }
+  ctx.fillStyle = g; ctx.fillRect(0,0,640,360);
+
+  // void grid sections
+  ctx.strokeStyle = "rgba(0,255,255,0.15)";
+  ctx.lineWidth = 1;
+  for (let x=0;x<640;x+=20) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,360); ctx.stroke(); }
+  for (let y=0;y<360;y+=20) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(640,y); ctx.stroke(); }
+
+  // ground
+  ctx.fillStyle = state==="boss" ? "#400" : "#2a5a2a";
+  ctx.fillRect(0, 280, 640, 80);
+  // lava if boss
+  if (state==="boss") {
+    ctx.fillStyle = "#f40";
+    for (let i=0;i<20;i++) {
+      ctx.fillRect(i*32, 300+Math.sin(frame*0.1+i)*6, 30, 20);
+    }
+  }
+
+  // platforms
+  ctx.fillStyle = "#666";
+  ctx.fillRect(150-scroll, 200, 100, 12);
+  ctx.fillRect(300-scroll, 150, 100, 12);
+  ctx.fillRect(450-scroll, 220, 100, 12);
+
+  // pedestal
+  ctx.fillStyle = "#aaf";
+  ctx.fillRect(200-scroll, 250, 20, 30);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(205-scroll, 240, 10, 12);
+}
+
+function drawHero() {
+  if (invuln>0 && frame%4<2) return;
+  ctx.fillStyle = "#4af";
+  ctx.fillRect(hero.x, hero.y, 16, 22);
+  // cape
+  ctx.fillStyle = "#c00";
+  ctx.fillRect(hero.x + (hero.facing? -4:16), hero.y+4, 6, 14);
+  // hammer
+  ctx.fillStyle = "#fc0";
+  ctx.fillRect(hero.x + (hero.facing?16:-10), hero.y+6, 12, 6);
+  ctx.fillRect(hero.x + (hero.facing?24:-6), hero.y+2, 6, 14);
+}
+
+function drawEnemies() {
+  enemies.forEach(e => {
+    if (!e.active) return;
+    const sx = e.x - scroll;
+    if (e.type===0) { // goblin
+      ctx.fillStyle = "#222";
+      ctx.fillRect(sx, e.y, 14, 18);
+      ctx.fillStyle = "#f0f"; ctx.fillRect(sx+3, e.y+3, 4, 4);
+    } else { // orb
+      ctx.beginPath();
+      ctx.arc(sx+8, e.y+8, 9, 0, Math.PI*2);
+      ctx.fillStyle = "#80f"; ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(sx+8, e.y+8, 3, 0, Math.PI*2); ctx.fill();
+    }
+  });
+}
+
+function drawBoss() {
+  if (state !== "boss") return;
+  // simplified behemoth
+  ctx.fillStyle = "#446";
+  ctx.fillRect(380, 80, 180, 160);
+  ctx.fillStyle = "#f44";
+  ctx.beginPath(); ctx.arc(430, 130, 12, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(500, 130, 12, 0, Math.PI*2); ctx.fill();
+  // mouth
+  ctx.fillStyle = "#f80";
+  ctx.fillRect(440, 170, 60, 30);
+  // HP bar
+  ctx.fillStyle = "#300"; ctx.fillRect(200, 20, 240, 14);
+  ctx.fillStyle = "#f00"; ctx.fillRect(200, 20, (bossHP/12)*240, 14);
+  ctx.strokeStyle = "#fff"; ctx.strokeRect(200, 20, 240, 14);
+  ctx.fillStyle = "#fff"; ctx.font="12px monospace"; ctx.fillText("VOID BEHEMOTH", 260, 16);
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life/30;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x-scroll, p.y, 3, 3);
+  });
+  ctx.globalAlpha = 1;
+}
+
+function render() {
+  ctx.fillStyle="#000"; ctx.fillRect(0,0,640,360);
+
+  if (state==="title") {
+    ctx.fillStyle="#f80"; ctx.font="bold 42px monospace";
+    ctx.fillText("WORLD FORGE", 160, 130);
+    ctx.fillStyle="#aaf"; ctx.font="16px monospace";
+    ctx.fillText("THE ARCHITECT OF REALMS", 190, 165);
+    ctx.fillStyle="#fff"; ctx.font="14px monospace";
+    ctx.fillText("PUSH START BUTTON  (ENTER)", 200, 240);
+    ctx.fillStyle="#666"; ctx.font="11px monospace";
+    ctx.fillText("© 1988 WORLD FORGE INC.  LICENSED BY NINTENDO", 140, 320);
+  }
+  else if (state==="prologue") {
+    ctx.fillStyle="#113"; ctx.fillRect(40, 60, 560, 200);
+    ctx.strokeStyle="#aaf"; ctx.lineWidth=2; ctx.strokeRect(40,60,560,200);
+    ctx.fillStyle="#fc0"; ctx.font="16px monospace";
+    ctx.fillText("THE COSMIC FORGE HAS SHATTERED.", 80, 110);
+    ctx.fillText("THE VOID CONSUMES THE REALMS.", 80, 145);
+    ctx.fillText("YOU, THE APPRENTICE ARCHITECT,", 80, 180);
+    ctx.fillText("MUST FORGE A NEW WORLD!", 80, 215);
+    ctx.fillStyle="#aaa"; ctx.font="12px monospace";
+    ctx.fillText("[ ENTER / Z to continue ]", 220, 280);
+  }
+  else if (state==="ending") {
+    ctx.fillStyle="#fc0"; ctx.font="28px monospace";
+    ctx.fillText("THE REALMS ARE RESTORED!", 120, 150);
+    ctx.fillStyle="#fff"; ctx.font="16px monospace";
+    ctx.fillText("Final Score: "+score, 240, 200);
+    ctx.fillText("Press ENTER to return to title", 180, 260);
+  }
+  else if (state==="gameover") {
+    ctx.fillStyle="#f44"; ctx.font="36px monospace";
+    ctx.fillText("GAME OVER", 220, 160);
+    ctx.fillStyle="#fff"; ctx.font="14px monospace";
+    ctx.fillText("Press ENTER to try again", 210, 220);
+  }
+  else {
+    drawBackground();
+    drawEnemies();
+    drawBoss();
+    drawHero();
+    drawParticles();
+    if (msgT>0) {
+      ctx.fillStyle="#ff0"; ctx.font="bold 20px monospace";
+      ctx.fillText(msg, 320-msg.length*6, 50);
+    }
+  }
+
+  // HUD update
+  document.getElementById('score').textContent = "SCORE "+score.toString().padStart(6,"0");
+  document.getElementById('life').textContent = "LIFE "+"♥".repeat(life)+"♡".repeat(5-life);
+  document.getElementById('forge').textContent = "FORGE "+forge.toString().padStart(2,"0");
+  document.getElementById('tool').textContent = "TOOL: "+TOOLS[tool];
+  document.getElementById('stage').textContent = state==="boss" ? "VOID CORE" : "WORLD 1-1";
+}
+
+function loop() { update(); render(); requestAnimationFrame(loop); }
+loop();
+</script>
+</body>
+</html>

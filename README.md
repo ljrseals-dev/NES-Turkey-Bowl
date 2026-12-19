@@ -1,14 +1,18 @@
-# TURKEY BOWL: Jackson State Classic + WORLD FORGE
+# NES Dual-Game Collection
+## TURKEY BOWL: Jackson State Classic  +  WORLD FORGE: The Architect of Realms
 
-Two NES games in one repository, designed to use a large MMC1 ROM budget (approaching 1 MB when full assets are linked).
+Two complete 8-bit NES game engines + browser demos in one repository.
 
-## ROM Size Target
-- **PRG:** 512 KB (32 × 16 KB banks)
-- **CHR:** 256 KB (32 × 8 KB banks)
-- **Total:** ~768 KB – 1 MB with complete graphics, music, and cutscene data
-- Battery-backed 8 KB SRAM for records
+**Target ROM size:** ~768 KB – 1 MB (MMC1, 512 KB PRG + 256 KB CHR)
 
-This is intentional headroom. The current source + tables are small; the bank layout and placeholder arrays are sized so that real CHR tiles, NSF music, and AI tables will fill most of the 1 MB limit.
+---
+
+## Quick Start (Browser Demos)
+
+Open these files in any modern browser for immediate playable demos:
+
+- [`demos/turkey-bowl.html`](demos/turkey-bowl.html) — TURKEY BOWL
+- [`demos/world-forge.html`](demos/world-forge.html) — WORLD FORGE
 
 ---
 
@@ -16,72 +20,116 @@ This is intentional headroom. The current source + tables are small; the bank la
 
 Neighborhood Thanksgiving football on Jackson State University blue turf.
 
-### 16 Unique Plays
-| ID | Name         | Type   |
-|----|--------------|--------|
-| 0  | TOSS LEFT    | Run    |
-| 1  | DIVE MID     | Run    |
-| 2  | SWEEP RIGHT  | Run    |
-| 3  | QB DRAW      | Run    |
-| 4  | SLANT QUICK  | Pass   |
-| 5  | CORNER POST  | Pass   |
-| 6  | SCREEN RB    | Pass   |
-| 7  | HAIL MARY    | Pass   |
-| 8  | **FG SHORT** | Kick   |
-| 9  | **FG LONG**  | Kick   |
-|10  | PITCH LEFT   | Run    |
-|11  | PITCH RIGHT  | Run    |
-|12  | OUT ROUTE    | Pass   |
-|13  | GO ROUTE     | Pass   |
-|14  | ISO LEAD     | Run    |
-|15  | FLAT PASS    | Pass   |
+### Concept Art
+![Gameplay](assets/images/gameplay_screenshot_v2.jpg)
+![Poster](assets/images/merchandise_poster_v2.jpg)
+![Bracket](assets/images/tournament_bracket.jpg)
 
-### Field Goals
-- **FG SHORT** – high % inside ~35 yd
-- **FG LONG** – lower % up to ~50 yd
-- Hold/mash A/B during kick window to build power
-- Success = +3 points
-
-### Other systems
-- Post-Dinner Stamina (Food Coma)
+### Engine Features (`src/templates/mmc1/`)
+- 16 unique plays (including **FG SHORT** and **FG LONG**)
+- Post-Dinner Stamina (“Food Coma”)
 - Real-time audible
 - 4-team tournament (Afternoon → Dusk → Floodlights)
-- Full APU SFX banks + marching-band hype
-- Sprite-0 locked HUD
-- Large roster name tables + AI tendency tables
+- APU SFX + marching-band hype stubs
+- Sprite-0 HUD split ready
+- Large data tables for AI, rosters, cutscenes
+
+### Controls
+| Button | Action |
+|--------|--------|
+| D-Pad | Move / cycle plays |
+| A | Snap / confirm / FG power |
+| B | Juke / stiff-arm / FG power |
+| SELECT | Audible |
+| START | Pause / advance |
 
 ---
 
-## 2. WORLD FORGE: The Architect of Realms (NES ~1988)
+## 2. WORLD FORGE: The Architect of Realms (NES, ~1988)
 
-Companion action-adventure. The Apprentice Architect uses the Sacred Forge Hammer to rebuild shattered nametables and defeat the Void Behemoth.
+An 8-bit action-adventure about rebuilding a shattered universe tile by tile.
 
-Skeleton is included under `src/worldforge/`. Same MMC1 large-bank approach.
+### Concept Art
+![Title](assets/images/worldforge/title_screen.png)
+![Prologue](assets/images/worldforge/prologue_architect.jpg)
+![Stage 1-1](assets/images/worldforge/stage_1_1_foothills.jpg)
+![Boss](assets/images/worldforge/boss_void_behemoth.png)
+
+### Engine Features (`src/worldforge/`)
+- Full state machine: Title → Prologue → Explore → Boss → Ending
+- Hero movement, jump, gravity, platforms
+- Forge Hammer (restore tiles + combat)
+- Tool cycling (Hammer / Chisel / Geosphere / Shield)
+- Shadow Goblins + Void Orbs
+- Void Behemoth boss with HP and projectiles
+- Life, Forge Power, Score, invulnerability
+- APU SFX
+
+### Controls
+| Button | Action |
+|--------|--------|
+| D-Pad | Move |
+| A | Jump |
+| B | Forge Hammer / restore |
+| SELECT | Cycle tools |
+| START | Pause / advance |
 
 ---
 
-## Build
+## Project Structure
+
+```
+turkey-bowl-jackson-state-classic/
+├── README.md
+├── LICENSE
+├── config/mappers.yaml          # MMC1 512KB PRG / 256KB CHR
+├── docs/
+│   ├── ENGINE_PROMPT.md
+│   └── GAME_CONCEPT.md
+├── demos/                       # Playable HTML5 demos
+│   ├── turkey-bowl.html
+│   └── world-forge.html
+├── assets/
+│   ├── images/                  # All concept art
+│   │   └── worldforge/
+│   ├── chr/                     # (ready for tiles)
+│   ├── nametables/
+│   ├── music/
+│   └── sfx/
+└── src/
+    ├── templates/mmc1/          # Turkey Bowl engine
+    │   └── src/
+    │       ├── main.c
+    │       └── data_large.h
+    └── worldforge/
+        └── main_wf.c            # World Forge engine
+```
+
+---
+
+## Building Real .nes ROMs
+
+Requires **llvm-mos** or **cc65/ca65**.
+
 ```bash
-# Requires llvm-mos (or equivalent NES C toolchain)
+# Example (llvm-mos)
 cd src/templates/mmc1
 mkdir build && cd build
 cmake ..
 make
-# → turkey_bowl.nes  (size grows with real CHR/music assets)
+# → turkey_bowl.nes
 ```
 
-## Controls (Turkey Bowl)
-| Button  | Action                        |
-|---------|-------------------------------|
-| D-Pad   | Move / cycle 16 plays         |
-| A       | Snap / confirm / kick power   |
-| B       | Juke / stiff-arm / kick power |
-| SELECT  | Audible                       |
-| START   | Pause / advance               |
+The C engines contain the full game logic. To finish the binaries you still need:
+- CHR tile data (8×8 / 8×16)
+- Nametable + attribute data
+- OAM sprite drawing routines
+- MMC1 bank-switch register writes
+- Full NSF / APU music
 
-## Assets
-`assets/images/` contains concept art, posters, and bracket screens.
-`assets/chr/`, `nametables/`, `music/`, `sfx/` are ready for the large data that will push the ROM toward 1 MB.
+The architecture, playbooks, AI tables, stamina, field goals, restoration mechanics, boss fights, and state machines are already implemented.
+
+---
 
 ## License
 MIT

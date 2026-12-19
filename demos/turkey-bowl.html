@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TURKEY BOWL: Jackson State Classic — HTML Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #111; color: #eee; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 20px; }
+  h1 { color: #f90; text-shadow: 2px 2px 0 #300; margin-bottom: 8px; font-size: 1.6rem; }
+  .sub { color: #8cf; margin-bottom: 16px; font-size: 0.9rem; }
+  canvas { background: #003; border: 6px solid #333; border-radius: 8px; image-rendering: pixelated; max-width: 100%; box-shadow: 0 0 30px #00f4; }
+  .hud { margin-top: 12px; display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; font-size: 0.95rem; }
+  .hud span { background: #222; padding: 4px 12px; border-radius: 4px; border: 1px solid #444; }
+  .controls { margin-top: 16px; text-align: center; color: #aaa; font-size: 0.85rem; max-width: 640px; line-height: 1.5; }
+  .note { margin-top: 20px; color: #f86; font-size: 0.8rem; max-width: 600px; text-align: center; }
+</style>
+</head>
+<body>
+<h1>TURKEY BOWL: Jackson State Classic</h1>
+<div class="sub">1989-style Neighborhood Thanksgiving Football • HTML Demo</div>
+<canvas id="c" width="640" height="360"></canvas>
+<div class="hud">
+  <span id="score">HOME 0 – 0 AWAY</span>
+  <span id="qtr">1st QTR  3:00</span>
+  <span id="down">1st & 10</span>
+  <span id="play">PLAY: DIVE MID</span>
+  <span id="stam">STAMINA 100</span>
+</div>
+<div class="controls">
+  <b>Controls</b><br>
+  ← → : Move carrier &nbsp;|&nbsp; ↑ ↓ : Change play &nbsp;|&nbsp; Z / Space : Snap / Confirm &nbsp;|&nbsp; X : Juke (costs stamina)<br>
+  A / S : Field Goal Short / Long (when in range) &nbsp;|&nbsp; Enter : Start / Next
+</div>
+<div class="note">
+  This is a browser demo approximating the NES game. A real .nes binary requires llvm-mos/ca65 + CHR tiles + full engine compilation.
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const PLAYS = [
+  "TOSS LEFT","DIVE MID","SWEEP RIGHT","QB DRAW",
+  "SLANT QUICK","CORNER POST","SCREEN RB","HAIL MARY",
+  "FG SHORT","FG LONG","PITCH LEFT","PITCH RIGHT",
+  "OUT ROUTE","GO ROUTE","ISO LEAD","FLAT PASS"
+];
+
+let state = "title"; // title, playselect, active, fg, td, end
+let home = 0, away = 0, quarter = 1, clock = 180;
+let down = 1, togo = 10, ballOn = 25;
+let sel = 1, stamina = 100, carrierX = 120, carrierY = 180;
+let scroll = 0, fgPower = 0, fgTimer = 0, msg = "", msgTimer = 0;
+let keys = {};
+
+window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; e.preventDefault(); });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function drawField() {
+  // blue turf
+  ctx.fillStyle = '#0033aa';
+  ctx.fillRect(0, 60, 640, 240);
+  // yard lines
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= 10; i++) {
+    const x = 40 + i * 56 - (scroll % 56);
+    ctx.beginPath(); ctx.moveTo(x, 60); ctx.lineTo(x, 300); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.font = '12px monospace';
+    ctx.fillText((i*10).toString(), x-8, 80);
+  }
+  // midfield tiger circle
+  ctx.beginPath();
+  ctx.arc(320 - (scroll%200), 180, 40, 0, Math.PI*2);
+  ctx.strokeStyle = '#fc0'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#fc0'; ctx.font = 'bold 14px monospace';
+  ctx.fillText("JSU", 308 - (scroll%200), 185);
+
+  // endzone
+  ctx.fillStyle = '#001166';
+  ctx.fillRect(560 - scroll*0.3, 60, 80, 240);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 16px monospace';
+  ctx.save();
+  ctx.translate(600 - scroll*0.3, 180);
+  ctx.rotate(-Math.PI/2);
+  ctx.fillText("JACKSON STATE", -60, 0);
+  ctx.restore();
+
+  // bleachers
+  ctx.fillStyle = '#444';
+  ctx.fillRect(0, 0, 640, 60);
+  for (let i=0;i<30;i++) {
+    ctx.fillStyle = `hsl(${i*12},40%,${40+Math.random()*20}%)`;
+    ctx.fillRect(10+i*21, 10, 8, 12);
+  }
+}
+
+function drawPlayers() {
+  // offense (blue)
+  for (let i=0;i<9;i++) {
+    const x = carrierX + (i-4)*14;
+    const y = carrierY + (i%3)*8;
+    ctx.fillStyle = i===0 ? '#0ff' : '#28f';
+    ctx.fillRect(x, y, 10, 14);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x+2, y+2, 6, 4); // helmet
+  }
+  // defense (red)
+  for (let i=0;i<9;i++) {
+    const x = carrierX + 80 + (i-4)*12;
+    const y = carrierY - 10 + (i%3)*10;
+    ctx.fillStyle = '#f44';
+    ctx.fillRect(x, y, 10, 14);
+  }
+}
+
+function drawHUD() {
+  document.getElementById('score').textContent = `HOME ${home} – ${away} AWAY`;
+  const m = Math.floor(clock/60), s = clock%60;
+  document.getElementById('qtr').textContent = `${quarter}${['st','nd','rd','th'][quarter-1]||'th'} QTR  ${m}:${s.toString().padStart(2,'0')}`;
+  document.getElementById('down').textContent = `${down}${['st','nd','rd','th'][down-1]||'th'} & ${togo}`;
+  document.getElementById('play').textContent = `PLAY: ${PLAYS[sel]}`;
+  document.getElementById('stam').textContent = `STAMINA ${stamina}`;
+}
+
+function showMsg(t, frames=90) { msg = t; msgTimer = frames; }
+
+function update() {
+  if (msgTimer > 0) msgTimer--;
+
+  if (state === 'title') {
+    if (keys['enter']) { state = 'playselect'; keys['enter']=false; }
+  }
+  else if (state === 'playselect') {
+    if (keys['arrowup']) { sel = (sel+15)%16; keys['arrowup']=false; }
+    if (keys['arrowdown']) { sel = (sel+1)%16; keys['arrowdown']=false; }
+    if (keys['z'] || keys[' ']) {
+      if (sel === 8 || sel === 9) { // FG
+        if ((sel===8 && ballOn < 40) || (sel===9 && ballOn < 55)) {
+          state = 'fg'; fgPower = 20; fgTimer = 60;
+        } else showMsg("OUT OF RANGE!");
+      } else {
+        state = 'active';
+      }
+      keys['z']=keys[' ']=false;
+    }
+  }
+  else if (state === 'active') {
+    const spd = stamina > 25 ? 2.5 : 1;
+    if (keys['arrowright']) { carrierX += spd; scroll += spd; ballOn += 0.15; }
+    if (keys['arrowleft']) { carrierX -= spd; if(scroll>0) scroll -= spd; }
+    if (keys['arrowup']) carrierY -= 1.5;
+    if (keys['arrowdown']) carrierY += 1.5;
+    if (keys['x'] && stamina >= 12) { stamina -= 12; showMsg("JUKE!", 30); keys['x']=false; }
+
+    carrierY = Math.max(90, Math.min(270, carrierY));
+    if (carrierX > 520) { // TD
+      home += 6; showMsg("TOUCHDOWN!", 120); state = 'td';
+    }
+    if (clock > 0 && Math.random()<0.02) clock--;
+  }
+  else if (state === 'fg') {
+    if (keys['z'] || keys['x'] || keys[' ']) fgPower = Math.min(100, fgPower+3);
+    fgTimer--;
+    if (fgTimer <= 0) {
+      const success = (sel===8 ? 75 : 45) + (fgPower>>2) + (ballOn<25?15:-10);
+      if (Math.random()*100 < success) {
+        home += 3; showMsg("FIELD GOAL GOOD!", 100);
+      } else showMsg("NO GOOD!", 80);
+      state = 'playselect';
+      ballOn = 25; down = 1; togo = 10; carrierX = 120; scroll = 0; stamina = Math.min(100, stamina+20);
+    }
+  }
+  else if (state === 'td') {
+    if (keys['enter'] || keys['z']) {
+      state = 'playselect'; ballOn = 25; down=1; togo=10; carrierX=120; scroll=0; stamina=100;
+      keys['enter']=keys['z']=false;
+    }
+  }
+}
+
+function render() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0,0,640,360);
+
+  if (state === 'title') {
+    ctx.fillStyle = '#f90'; ctx.font = 'bold 36px monospace';
+    ctx.fillText("TURKEY BOWL", 180, 140);
+    ctx.fillStyle = '#8cf'; ctx.font = '18px monospace';
+    ctx.fillText("JACKSON STATE CLASSIC", 190, 175);
+    ctx.fillStyle = '#fff'; ctx.font = '14px monospace';
+    ctx.fillText("PRESS ENTER TO START", 220, 240);
+    ctx.fillText("Neighborhood Thanksgiving Football 1989", 160, 280);
+  } else {
+    drawField();
+    drawPlayers();
+    if (state === 'playselect') {
+      ctx.fillStyle = 'rgba(0,0,0,0.7)';
+      ctx.fillRect(180, 80, 280, 200);
+      ctx.fillStyle = '#fc0'; ctx.font = '16px monospace';
+      ctx.fillText("SELECT PLAY", 250, 110);
+      for (let i=0;i<16;i++) {
+        ctx.fillStyle = i===sel ? '#0f0' : '#aaa';
+        ctx.font = '12px monospace';
+        ctx.fillText((i===sel?"> ":"  ")+PLAYS[i], 220, 135+i*12);
+      }
+    }
+    if (state === 'fg') {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(200, 120, 240, 80);
+      ctx.fillStyle = '#fc0'; ctx.font = '18px monospace';
+      ctx.fillText("FIELD GOAL", 250, 150);
+      ctx.fillStyle = '#0f0';
+      ctx.fillRect(220, 170, fgPower*2, 16);
+      ctx.strokeStyle = '#fff'; ctx.strokeRect(220, 170, 200, 16);
+    }
+    if (msgTimer > 0) {
+      ctx.fillStyle = '#ff0'; ctx.font = 'bold 28px monospace';
+      ctx.fillText(msg, 320 - msg.length*8, 50);
+    }
+  }
+  drawHUD();
+}
+
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>

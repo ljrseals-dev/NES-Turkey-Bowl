@@ -1,0 +1,13 @@
+mapper: mmc1
+ines_number: 1
+prg_rom_banks: 32       # 512 KB PRG (32 x 16 KB) - room for full AI, cutscenes, large playbooks
+chr_rom_banks: 32       # 256 KB CHR (32 x 8 KB) - full field, sprites, UI, cutscene art
+prg_ram_size: 8192      # 8 KB battery SRAM for dynasty / tournament records
+mirroring: horizontal
+battery_backed: true
+features:
+  - dynamic_bank_switching
+  - sprite_0_hit_hud_split
+  - dma_oam_cycling
+  - large_prg_chr
+# Target total ROM ≈ 768 KB – 1 MB with full assets
